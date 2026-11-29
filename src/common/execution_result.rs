@@ -69,11 +69,30 @@ fn strip_powershell_clixml(text: &str) -> String {
     let Some(after_marker) = trimmed.strip_prefix("#< CLIXML") else {
         return text.to_string();
     };
-    let xml = after_marker.trim_start();
-    if !xml.starts_with("<Objs") {
-        return text.to_string();
-    }
+    let body = trim_one_newline(after_marker);
 
+    // Ordinary stderr can be written before or after the document; keep it.
+    let Some(start) = body.find("<Objs") else {
+        return text.to_string();
+    };
+    let Some(len) = body[start..].find("</Objs>") else {
+        return text.to_string();
+    };
+    let end = start + len + "</Objs>".len();
+
+    let mut out = body[..start].to_string();
+    out.push_str(&decode_clixml_records(&body[start..end]));
+    out.push_str(trim_one_newline(&body[end..]));
+    out
+}
+
+fn trim_one_newline(text: &str) -> &str {
+    text.strip_prefix("\r\n")
+        .or_else(|| text.strip_prefix('\n'))
+        .unwrap_or(text)
+}
+
+fn decode_clixml_records(xml: &str) -> String {
     let mut out = String::new();
     let mut cursor = 0;
     while let Some(rel) = xml[cursor..].find("<S ") {
@@ -96,10 +115,11 @@ fn strip_powershell_clixml(text: &str) -> String {
 }
 
 fn is_clixml_stderr_stream(open_tag: &str) -> bool {
-    open_tag.contains("S=\"Error\"")
-        || open_tag.contains("S=\"Warning\"")
-        || open_tag.contains("S='Error'")
-        || open_tag.contains("S='Warning'")
+    // Stream names vary in case, e.g. `Error` but `warning`.
+    let tag = open_tag.to_ascii_lowercase();
+    ["s=\"error\"", "s=\"warning\"", "s='error'", "s='warning'"]
+        .iter()
+        .any(|stream| tag.contains(stream))
 }
 
 fn decode_clixml_text(raw: &str) -> String {
@@ -156,9 +176,9 @@ fn decode_powershell_hex_escapes(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(ch) = powershell_hex_escape(bytes, i) {
+        if let Some((ch, len)) = powershell_hex_char(bytes, i) {
             out.push(ch);
-            i += 7;
+            i += len;
             continue;
         }
         let ch = raw[i..].chars().next().unwrap_or('\u{fffd}');
@@ -168,7 +188,19 @@ fn decode_powershell_hex_escapes(raw: &str) -> String {
     out
 }
 
-fn powershell_hex_escape(bytes: &[u8], i: usize) -> Option<char> {
+// Each escape is one UTF-16 code unit, so a surrogate pair spans two escapes.
+// Returns the character and the number of bytes consumed.
+fn powershell_hex_char(bytes: &[u8], i: usize) -> Option<(char, usize)> {
+    let high = powershell_hex_escape(bytes, i)?;
+    if let Some(ch) = char::from_u32(u32::from(high)) {
+        return Some((ch, 7));
+    }
+    let low = powershell_hex_escape(bytes, i + 7)?;
+    let ch = char::decode_utf16([high, low]).next()?.ok()?;
+    Some((ch, 14))
+}
+
+fn powershell_hex_escape(bytes: &[u8], i: usize) -> Option<u16> {
     if i + 6 >= bytes.len() || bytes[i] != b'_' || bytes[i + 1] != b'x' || bytes[i + 6] != b'_' {
         return None;
     }
@@ -176,7 +208,7 @@ fn powershell_hex_escape(bytes: &[u8], i: usize) -> Option<char> {
     for byte in &bytes[i + 2..i + 6] {
         code = code * 16 + hex_value(*byte)?;
     }
-    char::from_u32(code)
+    u16::try_from(code).ok()
 }
 
 fn hex_value(byte: u8) -> Option<u32> {
