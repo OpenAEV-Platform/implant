@@ -4,7 +4,9 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 #[cfg(unix)]
 use crate::common::constants::EXECUTOR_PSH;
-use crate::common::constants::{EXECUTOR_BASH, EXECUTOR_CMD, EXECUTOR_POWERSHELL, EXECUTOR_SH};
+use crate::common::constants::{
+    EXECUTOR_BASH, EXECUTOR_CMD, EXECUTOR_POWERSHELL, EXECUTOR_PWSH, EXECUTOR_SH,
+};
 use crate::common::error_model::Error;
 use crate::common::execution_result::{handle_io_error, manage_result, ExecutionResult};
 use crate::handle::handle_command::compute_command;
@@ -96,14 +98,25 @@ pub fn get_psh_arg() -> Vec<&'static str> {
     ])
 }
 
+pub fn apply_executor_formatting(
+    final_executor: &str,
+    command: String,
+) -> (String, Vec<&'static str>) {
+    if final_executor == EXECUTOR_CMD {
+        (format_windows_command(command), vec!["/V", "/C"])
+    } else if final_executor == EXECUTOR_POWERSHELL || final_executor == EXECUTOR_PWSH {
+        (format_powershell_command(command), get_psh_arg())
+    } else {
+        (command, vec!["-c"])
+    }
+}
+
 pub fn command_execution(
     command: &str,
     executor: &str,
     pre_check: bool,
 ) -> Result<ExecutionResult, Error> {
     let final_executor = get_executor(executor);
-    let mut formatted_cmd = decode_command(command);
-    let mut args: Vec<&str> = vec!["-c"];
 
     if !is_executor_present(final_executor) {
         return Err(Error::Internal(format!(
@@ -111,13 +124,7 @@ pub fn command_execution(
         )));
     }
 
-    if final_executor == EXECUTOR_CMD {
-        formatted_cmd = format_windows_command(formatted_cmd);
-        args = vec!["/V", "/C"];
-    } else if final_executor == EXECUTOR_POWERSHELL {
-        formatted_cmd = format_powershell_command(formatted_cmd);
-        args = get_psh_arg();
-    }
+    let (formatted_cmd, args) = apply_executor_formatting(final_executor, decode_command(command));
 
     invoke_command(final_executor, &formatted_cmd, args.as_slice(), pre_check)
 }

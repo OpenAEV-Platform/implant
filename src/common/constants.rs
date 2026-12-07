@@ -4,7 +4,6 @@ pub const EXECUTOR_CMD: &str = "cmd";
 pub const EXECUTOR_POWERSHELL: &str = "powershell";
 #[cfg(unix)]
 pub const EXECUTOR_PSH: &str = "psh";
-#[cfg(windows)]
 pub const EXECUTOR_PWSH: &str = "pwsh";
 pub const EXECUTOR_SH: &str = "sh";
 

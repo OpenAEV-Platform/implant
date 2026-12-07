@@ -1,11 +1,10 @@
 #[cfg(windows)]
 use crate::common::constants::EXECUTOR_CMD;
-#[cfg(windows)]
-use crate::common::constants::EXECUTOR_POWERSHELL;
-use crate::common::constants::STATUS_ERROR;
+use crate::common::constants::{EXECUTOR_POWERSHELL, EXECUTOR_PWSH, STATUS_ERROR};
 #[cfg(windows)]
 use crate::common::constants::{STATUS_COMMAND_NOT_FOUND, STATUS_SUCCESS, STATUS_WARNING};
 use crate::common::execution_result::decode_output;
+use crate::process::command_exec::apply_executor_formatting;
 #[cfg(windows)]
 use crate::process::command_exec::format_powershell_command;
 use crate::process::command_exec::invoke_command;
@@ -209,4 +208,15 @@ fn psh_uses_pwsh_when_it_is_installed() {
 fn psh_keeps_windows_powershell_when_pwsh_is_absent() {
     assert_eq!(prefer_pwsh("powershell", |_| false), "powershell");
     assert_eq!(prefer_pwsh("powershell.exe", |_| false), "powershell.exe");
+}
+
+#[test]
+fn pwsh_uses_powershell_formatting_and_args() {
+    let (ps_cmd, ps_args) =
+        apply_executor_formatting(EXECUTOR_POWERSHELL, "Write-Output ok".to_string());
+    let (pwsh_cmd, pwsh_args) =
+        apply_executor_formatting(EXECUTOR_PWSH, "Write-Output ok".to_string());
+
+    assert_eq!(pwsh_cmd, ps_cmd);
+    assert_eq!(pwsh_args, ps_args);
 }
