@@ -177,3 +177,73 @@ fn test_unix_exit_codes() {
     let result = manage_result(output, false, EXECUTOR_SH).unwrap();
     assert_eq!(result.status, STATUS_ERROR);
 }
+
+// Base64 obfuscation runs the payload as `powershell -Enc`. Windows PowerShell
+// then writes the error stream as CLIXML when stderr is redirected. The same
+// payload in plain text reports the error text below (issue 72).
+#[test]
+fn test_base64_obfuscation_clixml_stderr() {
+    let clixml = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><TN RefId=\"0\"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N=\"SourceId\">1</I64><PR N=\"Record\"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S=\"progress\" RefId=\"1\"><TNRef RefId=\"0\" /><MS><I64 N=\"SourceId\">1</I64><PR N=\"Record\"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><S S=\"Error\">Invoke-WebRequest : Unable to connect to the remote server_x000D__x000A_</S><S S=\"Error\">At line:2 char:1_x000D__x000A_</S><S S=\"Error\">+ Invoke-WebRequest -Uri http://127.0.0.1 -Method POST -Body $content_x000D__x000A_</S><S S=\"Error\">+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~_x000D__x000A_</S><S S=\"Error\">    + CategoryInfo          : NotSpecified: (:) [Invoke-WebRequest], WebException_x000D__x000A_</S><S S=\"Error\">    + FullyQualifiedErrorId : System.Net.WebException,Microsoft.PowerShell.Commands.InvokeWebRequestCommand_x000D__x000A_</S><S S=\"Error\"> _x000D__x000A_</S></Objs>";
+    let expected = "Invoke-WebRequest : Unable to connect to the remote server\r\nAt line:2 char:1\r\n+ Invoke-WebRequest -Uri http://127.0.0.1 -Method POST -Body $content\r\n+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (:) [Invoke-WebRequest], WebException\r\n    + FullyQualifiedErrorId : System.Net.WebException,Microsoft.PowerShell.Commands.InvokeWebRequestCommand\r\n \r\n";
+    let output = make_output(1, "", clixml);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.stdout, "");
+    assert_eq!(result.stderr, expected);
+    assert_eq!(result.status, STATUS_ERROR);
+
+    // Progress records alone are not a warning, and ordinary stderr is kept.
+    let progress_only = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><TN RefId=\"0\"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N=\"SourceId\">1</I64><PR N=\"Record\"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>";
+    let output = make_output(0, "ok", progress_only);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stdout, "ok");
+    assert_eq!(result.stderr, "");
+    assert_eq!(result.status, STATUS_SUCCESS);
+
+    let output = make_output(0, "ok", "some warning");
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, "some warning");
+    assert_eq!(result.status, STATUS_WARNING);
+}
+
+// Ordinary stderr written next to the CLIXML document is not part of it and
+// must survive decoding, whether it lands before or after the `<Objs>` element.
+#[test]
+fn test_clixml_keeps_ordinary_stderr_around_the_document() {
+    let progress = "<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><MS><I64 N=\"SourceId\">1</I64></MS></Obj></Objs>";
+    for stderr in [
+        format!("#< CLIXML\r\n{progress}diagnostic\r\n"),
+        format!("#< CLIXML\r\n{progress}\r\ndiagnostic\r\n"),
+        format!("#< CLIXML\r\ndiagnostic\r\n{progress}"),
+    ] {
+        let output = make_output(0, "ok", &stderr);
+        let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+        assert_eq!(result.stderr, "diagnostic\r\n");
+        assert_eq!(result.status, STATUS_WARNING);
+    }
+
+    // An incomplete document is reported as captured.
+    let truncated = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">cut";
+    let output = make_output(1, "", truncated);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, truncated);
+}
+
+#[test]
+fn test_clixml_lowercase_warning_stream() {
+    let stderr =
+        "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"warning\">careful_x000D__x000A_</S></Objs>";
+    let output = make_output(0, "ok", stderr);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, "careful\r\n");
+    assert_eq!(result.status, STATUS_WARNING);
+}
+
+// CLIXML escapes are UTF-16 code units, so one character can take two.
+#[test]
+fn test_clixml_surrogate_pair_escapes() {
+    let stderr = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">_xD83D__xDE00_ _xD83D_ _xDE00__x0041_</S></Objs>";
+    let output = make_output(1, "", stderr);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, "\u{1F600} _xD83D_ _xDE00_A");
+}
