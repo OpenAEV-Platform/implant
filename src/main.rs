@@ -46,6 +46,9 @@ struct Args {
     agent_id: String,
     #[arg(short, long)]
     inject_id: String,
+    #[allow(dead_code)]
+    #[arg(long)]
+    inject_authorisation: Option<String>,
     #[arg(short = 'e', long)]
     tenant_id: String,
     #[arg(short, long, default_value = "1000000")]
