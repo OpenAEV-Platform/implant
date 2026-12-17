@@ -247,3 +247,74 @@ fn test_clixml_surrogate_pair_escapes() {
     let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
     assert_eq!(result.stderr, "\u{1F600} _xD83D_ _xDE00_A");
 }
+
+// Every nested `powershell -Enc` emits its own header and document, with no
+// newline between `</Objs>` and the next header.
+#[test]
+fn test_clixml_multiple_documents() {
+    let doc = |text: &str| {
+        format!(
+            "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">{text}_x000D__x000A_</S></Objs>"
+        )
+    };
+    let stderr = [doc("one"), doc("two"), doc("three")].concat();
+    for (prefix, suffix) in [("", ""), ("plain-before\r\n", "plain-after")] {
+        let output = make_output(1, "", &format!("{prefix}{stderr}{suffix}"));
+        let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+        assert_eq!(
+            result.stderr,
+            format!("{prefix}one\r\ntwo\r\nthree\r\n{suffix}")
+        );
+    }
+
+    // A truncated last document is kept as captured.
+    let cut = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">cut";
+    let output = make_output(1, "", &format!("{}{cut}", doc("one")));
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, format!("one\r\n{cut}"));
+}
+
+#[test]
+fn test_clixml_self_closing_record() {
+    let stderr = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\" /><S S=\"verbose\">secret</S><S S=\"Error\">real</S></Objs>";
+    let output = make_output(1, "", stderr);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, "real");
+}
+
+#[test]
+fn test_clixml_stream_attribute_name_is_exact() {
+    let stderr = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S N=\"x\" XS=\"error\">no</S><S N=\"a s='error'\">no</S><S N=\"y\" S = 'Error'>yes</S></Objs>";
+    let output = make_output(1, "", stderr);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, "yes");
+}
+
+// Only the error and warning streams are reported as stderr.
+#[test]
+fn test_clixml_verbose_debug_information_are_not_reported() {
+    let stderr = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"verbose\">v</S><S S=\"debug\">d</S><S S=\"information\">i</S></Objs>";
+    let output = make_output(0, "ok", stderr);
+    let result = manage_result(output, false, EXECUTOR_POWERSHELL).unwrap();
+    assert_eq!(result.stderr, "");
+    assert_eq!(result.status, STATUS_SUCCESS);
+}
+
+#[test]
+fn test_clixml_is_only_decoded_for_powershell() {
+    let stderr = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">boom</S></Objs>";
+    for executor in [EXECUTOR_BASH, EXECUTOR_SH, EXECUTOR_CMD] {
+        let output = make_output(1, "", stderr);
+        let result = manage_result(output, false, executor).unwrap();
+        assert_eq!(result.stderr, stderr);
+    }
+    #[cfg(windows)]
+    let powershells = [EXECUTOR_POWERSHELL, EXECUTOR_PWSH];
+    #[cfg(unix)]
+    let powershells = [EXECUTOR_POWERSHELL];
+    for executor in powershells {
+        let output = make_output(1, "", stderr);
+        let result = manage_result(output, false, executor).unwrap();
+        assert_eq!(result.stderr, "boom");
+    }
+}

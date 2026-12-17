@@ -22,7 +22,12 @@ pub fn manage_result(
     let stdout = decode_output(&invoke_output.stdout);
     // `powershell -Enc` (base64 obfuscation) writes progress and error records
     // to a redirected stderr as CLIXML. Report the error text instead.
-    let stderr = strip_powershell_clixml(&decode_output(&invoke_output.stderr));
+    let stderr = decode_output(&invoke_output.stderr);
+    let stderr = if is_powershell_executor(executor) {
+        strip_powershell_clixml(&stderr)
+    } else {
+        stderr
+    };
 
     let exit_status = match exit_code {
         0 if stderr.is_empty() => STATUS_SUCCESS,
@@ -64,26 +69,64 @@ pub(crate) fn decode_output(raw_bytes: &[u8]) -> String {
     String::from_utf8_lossy(raw_bytes).to_string()
 }
 
+fn is_powershell_executor(executor: &str) -> bool {
+    #[cfg(windows)]
+    if executor == EXECUTOR_PWSH {
+        return true;
+    }
+    executor == EXECUTOR_POWERSHELL
+}
+
+const CLIXML_HEADER: &str = "#< CLIXML";
+const CLIXML_END: &str = "</Objs>";
+
+// Nested `powershell -Enc` children each write their own header and document,
+// possibly after ordinary stderr and with nothing between `</Objs>` and the
+// next header. Decode every document and keep the text around them.
 fn strip_powershell_clixml(text: &str) -> String {
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    let Some(after_marker) = trimmed.strip_prefix("#< CLIXML") else {
+    if !text.contains(CLIXML_HEADER) {
         return text.to_string();
-    };
-    let body = trim_one_newline(after_marker);
-
-    // Ordinary stderr can be written before or after the document; keep it.
-    let Some(start) = body.find("<Objs") else {
-        return text.to_string();
-    };
-    let Some(len) = body[start..].find("</Objs>") else {
-        return text.to_string();
-    };
-    let end = start + len + "</Objs>".len();
-
-    let mut out = body[..start].to_string();
-    out.push_str(&decode_clixml_records(&body[start..end]));
-    out.push_str(trim_one_newline(&body[end..]));
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    loop {
+        let header = rest.find(CLIXML_HEADER);
+        let objs = find_objs_start(rest);
+        match (header, objs) {
+            (Some(h), o) if o.is_none_or(|o| h < o) => {
+                // A header with no complete document after it is kept as captured.
+                if !rest[h..].contains(CLIXML_END) {
+                    break;
+                }
+                out.push_str(rest[..h].trim_start_matches('\u{feff}'));
+                rest = trim_one_newline(&rest[h + CLIXML_HEADER.len()..]);
+            }
+            (_, Some(o)) => {
+                let Some(len) = rest[o..].find(CLIXML_END) else {
+                    break;
+                };
+                let end = o + len + CLIXML_END.len();
+                out.push_str(&rest[..o]);
+                out.push_str(&decode_clixml_records(&rest[o..end]));
+                rest = trim_one_newline(&rest[end..]);
+            }
+            _ => break,
+        }
+    }
+    out.push_str(rest);
     out
+}
+
+fn find_objs_start(text: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(rel) = text[from..].find("<Objs") {
+        let at = from + rel;
+        if matches!(text.as_bytes().get(at + 5), Some(b' ' | b'>')) {
+            return Some(at);
+        }
+        from = at + 5;
+    }
+    None
 }
 
 fn trim_one_newline(text: &str) -> &str {
@@ -102,6 +145,11 @@ fn decode_clixml_records(xml: &str) -> String {
         };
         let open = &xml[start..start + tag_end];
         let content_at = start + tag_end + 1;
+        if open.ends_with('/') {
+            // Self-closing record: no content and no closing tag.
+            cursor = content_at;
+            continue;
+        }
         let Some(end_rel) = xml[content_at..].find("</S>") else {
             break;
         };
@@ -114,12 +162,26 @@ fn decode_clixml_records(xml: &str) -> String {
     out
 }
 
+// Only the `S` attribute names the stream; `error` and `warning` are stderr.
+// Stream names vary in case, e.g. `Error` but `warning`.
 fn is_clixml_stderr_stream(open_tag: &str) -> bool {
-    // Stream names vary in case, e.g. `Error` but `warning`.
-    let tag = open_tag.to_ascii_lowercase();
-    ["s=\"error\"", "s=\"warning\"", "s='error'", "s='warning'"]
-        .iter()
-        .any(|stream| tag.contains(stream))
+    let mut rest = open_tag.trim_start_matches("<S").trim_end_matches('/');
+    while let Some(eq) = rest.find('=') {
+        let name = rest[..eq].trim();
+        let after = rest[eq + 1..].trim_start();
+        let Some(quote) = after.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            return false;
+        };
+        let Some(close) = after[1..].find(quote) else {
+            return false;
+        };
+        let value = &after[1..1 + close];
+        if name == "S" {
+            return value.eq_ignore_ascii_case("error") || value.eq_ignore_ascii_case("warning");
+        }
+        rest = &after[close + 2..];
+    }
+    false
 }
 
 fn decode_clixml_text(raw: &str) -> String {
