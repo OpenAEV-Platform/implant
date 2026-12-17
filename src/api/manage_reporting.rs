@@ -17,9 +17,7 @@ pub fn report_success(
     };
     let execution_message = serde_json::to_string(&message).unwrap();
     let _ = api.update_status(
-        params.inject_id.clone(),
-        params.agent_id.clone(),
-        params.tenant_id.clone(),
+        &params.inject_context,
         UpdateInput {
             execution_message,
             execution_status: String::from(STATUS_SUCCESS),
@@ -43,9 +41,7 @@ pub fn report_error(
     };
     let execution_message = serde_json::to_string(&message).unwrap();
     let _ = api.update_status(
-        params.inject_id.clone(),
-        params.agent_id.clone(),
-        params.tenant_id.clone(),
+        &params.inject_context,
         UpdateInput {
             execution_message,
             execution_status: String::from(STATUS_ERROR),

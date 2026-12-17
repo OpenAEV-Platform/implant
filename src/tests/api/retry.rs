@@ -2,6 +2,7 @@ use crate::api::manage_inject::UpdateInput;
 use crate::api::retry::RetryPolicy;
 use crate::api::Client;
 use crate::common::constants::STATUS_INFO;
+use crate::handle::InjectContext;
 use crate::tests::api::client::TOKEN_TEST;
 use crate::tests::api::tls_server::{serve_scripted_https, Received, Step};
 use std::sync::{Arc, Mutex};
@@ -10,6 +11,14 @@ use std::time::{Duration, Instant};
 const UPDATE_ANSWER: &str = r#"{"inject_id": "inject"}"#;
 const PAYLOAD_ANSWER: &str =
     r#"{"payload_type": "Command", "command_executor": "sh", "command_content": "echo ok"}"#;
+
+fn inject_context() -> InjectContext {
+    InjectContext {
+        inject_id: "inject".to_string(),
+        agent_id: "agent".to_string(),
+        tenant_id: "tenant".to_string(),
+    }
+}
 
 // Fast backoff so the tests stay short; same retry rules as the default policy.
 fn fast_policy(total_budget: Duration) -> RetryPolicy {
@@ -53,12 +62,7 @@ fn test_update_status_survives_dropped_connections_and_5xx() {
     let api = client(url, fast_policy(Duration::from_secs(30)));
 
     // -- EXECUTE --
-    let result = api.update_status(
-        "inject".to_string(),
-        "agent".to_string(),
-        "tenant".to_string(),
-        complete("Payload completed"),
-    );
+    let result = api.update_status(&inject_context(), complete("Payload completed"));
 
     // -- ASSERT --
     assert!(
@@ -89,12 +93,7 @@ fn test_update_status_retries_429() {
     ]);
     let api = client(url, fast_policy(Duration::from_secs(30)));
 
-    let result = api.update_status(
-        "inject".to_string(),
-        "agent".to_string(),
-        "tenant".to_string(),
-        complete("done"),
-    );
+    let result = api.update_status(&inject_context(), complete("done"));
 
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(received(&log).len(), 2);
@@ -108,12 +107,7 @@ fn test_update_status_keeps_retrying_client_errors() {
     ]);
     let api = client(url, fast_policy(Duration::from_secs(30)));
 
-    let result = api.update_status(
-        "inject".to_string(),
-        "agent".to_string(),
-        "tenant".to_string(),
-        complete("done"),
-    );
+    let result = api.update_status(&inject_context(), complete("done"));
 
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(received(&log).len(), 2);
@@ -125,12 +119,7 @@ fn test_update_status_gives_up_when_budget_is_spent() {
     let api = client(url, fast_policy(Duration::from_millis(300)));
 
     let started = Instant::now();
-    let result = api.update_status(
-        "inject".to_string(),
-        "agent".to_string(),
-        "tenant".to_string(),
-        complete("done"),
-    );
+    let result = api.update_status(&inject_context(), complete("done"));
 
     let err = result
         .expect_err("a server down for the whole budget fails")
@@ -150,12 +139,7 @@ fn test_update_status_waits_for_a_slow_platform() {
     let api = Client::new(url, TOKEN_TEST.to_string(), true, false);
 
     // -- EXECUTE --
-    let result = api.update_status(
-        "inject".to_string(),
-        "agent".to_string(),
-        "tenant".to_string(),
-        complete("done"),
-    );
+    let result = api.update_status(&inject_context(), complete("done"));
 
     // -- ASSERT --
     assert!(result.is_ok(), "{result:?}");

@@ -2,6 +2,7 @@ use crate::api::manage_inject::InjectorContractPayload;
 use crate::api::Client;
 use crate::handle::handle_file::handle_file;
 use crate::handle::handle_file_drop::handle_file_drop;
+use crate::handle::InjectContext;
 use crate::process::file_exec::get_output_path;
 use crate::tests::handle::platform::{
     duration_since_five_seconds_ago, mock_callback, started_five_seconds_ago, AGENT_ID, INJECT_ID,
@@ -34,6 +35,14 @@ fn mock_document(server: &mut ServerGuard, filename: &str) -> Mock {
         .create()
 }
 
+fn inject_context() -> InjectContext {
+    InjectContext {
+        inject_id: INJECT_ID.to_string(),
+        agent_id: AGENT_ID.to_string(),
+        tenant_id: TENANT_ID.to_string(),
+    }
+}
+
 fn payload_path(filename: &str) -> std::path::PathBuf {
     let path = get_output_path(filename).unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -52,9 +61,7 @@ fn test_handle_file_keeps_downloaded_file_for_execution() {
 
     // -- EXECUTE --
     let result = handle_file(
-        INJECT_ID.to_string(),
-        AGENT_ID.to_string(),
-        TENANT_ID.to_string(),
+        &inject_context(),
         &client,
         &Some(DOCUMENT_ID.to_string()),
         Some(AUTHORISATION),
@@ -87,9 +94,7 @@ fn test_handle_file_drop_deletes_downloaded_file_and_sends_time_since_start() {
 
     // -- EXECUTE --
     handle_file_drop(
-        INJECT_ID.to_string(),
-        AGENT_ID.to_string(),
-        TENANT_ID.to_string(),
+        &inject_context(),
         &client,
         &payload,
         Some(AUTHORISATION),

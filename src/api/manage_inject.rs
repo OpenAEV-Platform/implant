@@ -1,6 +1,7 @@
 use super::retry::send_with_retry;
 use super::Client;
 use crate::common::error_model::Error;
+use crate::handle::InjectContext;
 use crate::process::exec_utils::decode_filename;
 use crate::process::file_exec::get_output_path;
 use log::{error, info};
@@ -101,11 +102,14 @@ impl Client {
 
     pub fn update_status(
         &self,
-        inject_id: String,
-        agent_id: String,
-        tenant_id: String,
+        inject_context: &InjectContext,
         input: UpdateInput,
     ) -> Result<UpdateInjectResponse, Error> {
+        let InjectContext {
+            inject_id,
+            agent_id,
+            tenant_id,
+        } = inject_context;
         let post_data = json!(input);
         let route =
             format!("/api/tenants/{tenant_id}/injects/execution/{agent_id}/callback/{inject_id}");

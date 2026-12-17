@@ -14,10 +14,16 @@ pub struct ExecutionOutput {
     pub exit_code: i32,
 }
 
-pub struct ExecutionParam {
-    pub semantic: String,
+/// The inject the implant runs, on which agent and tenant.
+#[derive(Clone, Debug)]
+pub struct InjectContext {
     pub inject_id: String,
     pub agent_id: String,
     pub tenant_id: String,
+}
+
+pub struct ExecutionParam {
+    pub semantic: String,
+    pub inject_context: InjectContext,
     pub max_size: usize,
 }

@@ -6,12 +6,10 @@ use log::info;
 use crate::api::manage_inject::{InjectorContractPayload, UpdateInput};
 use crate::api::Client;
 use crate::common::constants::{STATUS_ERROR, STATUS_SUCCESS};
-use crate::handle::ExecutionOutput;
+use crate::handle::{ExecutionOutput, InjectContext};
 
 pub fn handle_dns_resolution(
-    inject_id: String,
-    agent_id: String,
-    tenant_id: String,
+    inject_context: &InjectContext,
     api: &Client,
     contract_payload: &InjectorContractPayload,
     started_at: Instant,
@@ -66,11 +64,6 @@ pub fn handle_dns_resolution(
                 }
             }
         };
-        let _ = api.update_status(
-            inject_id.clone(),
-            agent_id.clone(),
-            tenant_id.clone(),
-            input,
-        );
+        let _ = api.update_status(inject_context, input);
     }
 }
