@@ -11,6 +11,7 @@ pub fn handle_file_drop(
     tenant_id: String,
     api: &Client,
     contract_payload: &InjectorContractPayload,
+    inject_authorisation: Option<&str>,
     started_at: Instant,
 ) {
     let InjectorContractPayload { file_drop_file, .. } = contract_payload;
@@ -20,6 +21,7 @@ pub fn handle_file_drop(
         tenant_id,
         api,
         file_drop_file,
+        inject_authorisation,
         false,
         started_at,
     ) {

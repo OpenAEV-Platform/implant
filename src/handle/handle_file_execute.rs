@@ -10,6 +10,7 @@ pub fn handle_file_execute(
     tenant_id: String,
     api: &Client,
     contract_payload: &InjectorContractPayload,
+    inject_authorisation: Option<&str>,
     max_size: usize,
     started_at: Instant,
 ) {
@@ -22,6 +23,7 @@ pub fn handle_file_execute(
         tenant_id.clone(),
         api,
         executable_file,
+        inject_authorisation,
         false,
         started_at,
     );

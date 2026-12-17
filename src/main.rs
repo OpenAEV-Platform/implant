@@ -46,7 +46,6 @@ struct Args {
     agent_id: String,
     #[arg(short, long)]
     inject_id: String,
-    #[allow(dead_code)]
     #[arg(long)]
     inject_authorisation: Option<String>,
     #[arg(short = 'e', long)]
@@ -121,6 +120,7 @@ pub fn handle_payload(
     tenant_id: String,
     api: &Client,
     contract_payload: &InjectorContractPayload,
+    inject_authorisation: Option<&str>,
     started_at: Instant,
     max_size: usize,
 ) {
@@ -137,7 +137,13 @@ pub fn handle_payload(
                         // Nothing to do but strange.
                     }
                     Some(uri) => {
-                        let _ = api.download_file(uri, tenant_id.clone(), false);
+                        let _ = api.download_file(
+                            uri,
+                            &inject_id,
+                            tenant_id.clone(),
+                            inject_authorisation,
+                            false,
+                        );
                     }
                 }
             }
@@ -219,6 +225,7 @@ pub fn handle_payload(
                 tenant_id.clone(),
                 api,
                 contract_payload,
+                inject_authorisation,
                 max_size,
                 started_at,
             ),
@@ -228,6 +235,7 @@ pub fn handle_payload(
                 tenant_id.clone(),
                 api,
                 contract_payload,
+                inject_authorisation,
                 started_at,
             ),
             // "NetworkTraffic" => {}, // Not implemented yet
@@ -353,6 +361,7 @@ fn main() -> Result<(), Error> {
         args.tenant_id.clone(),
         &api,
         &contract_payload,
+        args.inject_authorisation.as_deref(),
         started_at,
         args.max_size.unwrap(),
     );

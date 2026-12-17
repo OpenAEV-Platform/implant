@@ -3,9 +3,17 @@ mod tests {
     use crate::process::exec_utils::{decode_filename, sanitize_filename};
     use crate::process::file_exec::get_output_path;
     use mockito;
+    use mockito::Matcher;
+    use serde_json::json;
     use std::fs::create_dir_all;
     use std::io::Read;
     use std::{env, fs};
+
+    const AUTHORISATION: &str = "inject-authorisation-code";
+
+    fn document_request_body() -> Matcher {
+        Matcher::Json(json!({ "attachment_id": "123", "authorisation": AUTHORISATION }))
+    }
 
     #[test]
     fn test_download_file_in_memory_success() {
@@ -18,7 +26,11 @@ mod tests {
         let content_disposition = format!("attachment; filename=\"{}\"", filename);
 
         let _m = server
-            .mock("GET", "/api/tenants/test-tenant/documents/123/agent-file")
+            .mock(
+                "POST",
+                "/api/tenants/test-tenant/injects/test-inject/attachment/document",
+            )
+            .match_body(document_request_body())
             .with_status(200)
             .with_header("content-disposition", &content_disposition)
             .with_body(file_content)
@@ -32,11 +44,49 @@ mod tests {
         );
 
         // -- EXECUTE --
-        let result = client.download_file(&"123".to_string(), "test-tenant".to_string(), true);
+        let result = client.download_file(
+            &"123".to_string(),
+            "test-inject",
+            "test-tenant".to_string(),
+            Some(AUTHORISATION),
+            true,
+        );
 
         // -- ASSERT --
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), filename);
+    }
+
+    #[test]
+    fn test_download_file_without_inject_authorisation_fails_without_calling_server() {
+        // -- PREPARE --
+        let mut server = mockito::Server::new();
+        let document = server
+            .mock(
+                "POST",
+                "/api/tenants/test-tenant/injects/test-inject/attachment/document",
+            )
+            .expect(0)
+            .create();
+        let client = crate::api::Client::new(
+            server.url(),
+            crate::tests::api::client::TOKEN_TEST.to_string(),
+            false,
+            false,
+        );
+
+        // -- EXECUTE --
+        let result = client.download_file(
+            &"123".to_string(),
+            "test-inject",
+            "test-tenant".to_string(),
+            None,
+            true,
+        );
+
+        // -- ASSERT --
+        assert!(result.is_err());
+        document.assert();
     }
 
     #[test]
@@ -62,7 +112,11 @@ mod tests {
         let content_disposition = format!("attachment; filename=\"{}\"", filename);
 
         let _m = server
-            .mock("GET", "/api/tenants/test-tenant/documents/123/agent-file")
+            .mock(
+                "POST",
+                "/api/tenants/test-tenant/injects/test-inject/attachment/document",
+            )
+            .match_body(document_request_body())
             .with_status(200)
             .with_header("content-disposition", &content_disposition)
             .with_body(file_content)
@@ -76,7 +130,13 @@ mod tests {
         );
 
         // -- EXECUTE --
-        let result = client.download_file(&"123".to_string(), "test-tenant".to_string(), false);
+        let result = client.download_file(
+            &"123".to_string(),
+            "test-inject",
+            "test-tenant".to_string(),
+            Some(AUTHORISATION),
+            false,
+        );
 
         // -- ASSERT --
         assert!(result.is_ok());
@@ -247,7 +307,11 @@ mod tests {
 
         let content_disposition = "attachment; filename=\"../../traversal_plain.txt\"";
         let _m = server
-            .mock("GET", "/api/tenants/test-tenant/documents/123/agent-file")
+            .mock(
+                "POST",
+                "/api/tenants/test-tenant/injects/test-inject/attachment/document",
+            )
+            .match_body(document_request_body())
             .with_status(200)
             .with_header("content-disposition", content_disposition)
             .with_body("owned")
@@ -260,7 +324,13 @@ mod tests {
             false,
         );
 
-        let result = client.download_file(&"123".to_string(), "test-tenant".to_string(), false);
+        let result = client.download_file(
+            &"123".to_string(),
+            "test-inject",
+            "test-tenant".to_string(),
+            Some(AUTHORISATION),
+            false,
+        );
 
         assert!(result.is_err(), "traversal filename must be rejected");
         assert!(!escaped_target("traversal_plain.txt").exists());
@@ -275,7 +345,11 @@ mod tests {
 
         let content_disposition = "attachment; filename=\"..%2F..%2Ftraversal_encoded.txt\"";
         let _m = server
-            .mock("GET", "/api/tenants/test-tenant/documents/123/agent-file")
+            .mock(
+                "POST",
+                "/api/tenants/test-tenant/injects/test-inject/attachment/document",
+            )
+            .match_body(document_request_body())
             .with_status(200)
             .with_header("content-disposition", content_disposition)
             .with_body("owned")
@@ -288,7 +362,13 @@ mod tests {
             false,
         );
 
-        let result = client.download_file(&"123".to_string(), "test-tenant".to_string(), false);
+        let result = client.download_file(
+            &"123".to_string(),
+            "test-inject",
+            "test-tenant".to_string(),
+            Some(AUTHORISATION),
+            false,
+        );
 
         assert!(
             result.is_err(),

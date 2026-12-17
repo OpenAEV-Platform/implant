@@ -41,6 +41,7 @@ pub fn handle_file(
     tenant_id: String,
     api: &Client,
     file_target: &Option<String>,
+    inject_authorisation: Option<&str>,
     in_memory: bool,
     started_at: Instant,
 ) -> Result<String, Error> {
@@ -63,7 +64,13 @@ pub fn handle_file(
             Err(Error::Internal(stderr))
         }
         Some(document_id) => {
-            let download = api.download_file(document_id, tenant_id.clone(), in_memory);
+            let download = api.download_file(
+                document_id,
+                &inject_id,
+                tenant_id.clone(),
+                inject_authorisation,
+                in_memory,
+            );
             let elapsed = started_at.elapsed().as_millis();
             match download {
                 Ok(filename) => {

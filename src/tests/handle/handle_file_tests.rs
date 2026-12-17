@@ -13,13 +13,18 @@ use std::fs;
 use std::time::Instant;
 
 const DOCUMENT_ID: &str = "document";
+const AUTHORISATION: &str = "authorisation";
 
 fn mock_document(server: &mut ServerGuard, filename: &str) -> Mock {
     server
         .mock(
-            "GET",
-            format!("/api/tenants/{TENANT_ID}/documents/{DOCUMENT_ID}/agent-file").as_str(),
+            "POST",
+            format!("/api/tenants/{TENANT_ID}/injects/{INJECT_ID}/attachment/document").as_str(),
         )
+        .match_body(Matcher::Json(json!({
+            "attachment_id": DOCUMENT_ID,
+            "authorisation": AUTHORISATION,
+        })))
         .with_status(200)
         .with_header(
             "content-disposition",
@@ -52,6 +57,7 @@ fn test_handle_file_keeps_downloaded_file_for_execution() {
         TENANT_ID.to_string(),
         &client,
         &Some(DOCUMENT_ID.to_string()),
+        Some(AUTHORISATION),
         false,
         Instant::now(),
     );
@@ -86,6 +92,7 @@ fn test_handle_file_drop_deletes_downloaded_file_and_sends_time_since_start() {
         TENANT_ID.to_string(),
         &client,
         &payload,
+        Some(AUTHORISATION),
         started_five_seconds_ago(),
     );
 
