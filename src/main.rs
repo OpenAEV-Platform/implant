@@ -137,13 +137,30 @@ pub fn handle_payload(
                         // Nothing to do but strange.
                     }
                     Some(uri) => {
-                        let _ = api.download_file(
+                        // The payload needs this document: without it, nothing runs.
+                        if let Err(err) = api.download_file(
                             uri,
                             &inject_context.inject_id,
                             inject_context.tenant_id.clone(),
                             inject_authorisation,
                             false,
-                        );
+                        ) {
+                            let message = format!(
+                                "Fail downloading document of argument {:?}: {err}",
+                                argument.key
+                            );
+                            error!("{message}");
+                            let _ = api.update_status(
+                                inject_context,
+                                UpdateInput {
+                                    execution_message: message,
+                                    execution_status: String::from(STATUS_ERROR),
+                                    execution_duration: started_at.elapsed().as_millis(),
+                                    execution_action: String::from("complete"),
+                                },
+                            );
+                            return;
+                        }
                     }
                 }
             }
