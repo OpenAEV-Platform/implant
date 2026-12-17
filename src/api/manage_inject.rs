@@ -1,6 +1,7 @@
 use super::retry::send_with_retry;
 use super::Client;
 use crate::common::error_model::Error;
+use crate::handle::InjectContext;
 use crate::process::exec_utils::decode_filename;
 use crate::process::file_exec::get_output_path;
 use log::{error, info};
@@ -101,11 +102,14 @@ impl Client {
 
     pub fn update_status(
         &self,
-        inject_id: String,
-        agent_id: String,
-        tenant_id: String,
+        inject_context: &InjectContext,
         input: UpdateInput,
     ) -> Result<UpdateInjectResponse, Error> {
+        let InjectContext {
+            inject_id,
+            agent_id,
+            tenant_id,
+        } = inject_context;
         let post_data = json!(input);
         let route =
             format!("/api/tenants/{tenant_id}/injects/execution/{agent_id}/callback/{inject_id}");
@@ -123,35 +127,26 @@ impl Client {
         })
     }
 
-    /// Downloads a document (dropped file / executable payload) as the service-account (implant)
-    /// token.
-    ///
-    /// TEMPORARY (#294): this uses the dedicated `.../agent-file` route, scoped server-side via
-    /// `AGENT_DOCUMENT_ACCESS` / `AGENT_DOCUMENT_READ`, so the service-account token never needs
-    /// the `SEARCH` capability (platform-wide document listing). This is DISTINCT from the human
-    /// route `.../documents/{document_id}/file`, which stays reserved for human users via
-    /// `ACCESS_DOCUMENTS` / `READ`. Revert to `/file` once #294's durable per-document scoping
-    /// lands on the server.
-    ///
-    /// ⚠️ RELEASE SYNC: the `agent-file` segment must match the server. The implant binary is
-    /// published to JFrog (`openaev-implant`) and pinned into an OpenAEV release at build time by
-    /// `core-engine/scripts/download-binaries.sh` (bundled under
-    /// `openaev-api/src/main/resources/implants/` and served by `InjectorApi.downloadImplant`).
-    /// This change MUST ship in the SAME OpenAEV release as the server route change: a pre-change
-    /// implant against a post-change server (or the reverse) would 404 every in-flight inject file
-    /// download. When cutting the release, ensure the implant version pinned by
-    /// `download-binaries.sh` is a build that contains this commit.
+    /// Downloads a document of the inject (dropped file, executable, document argument)
     pub fn download_file(
         &self,
         document_id: &String,
+        inject_id: &str,
         tenant_id: String,
+        inject_authorisation: Option<&str>,
         in_memory: bool,
     ) -> Result<String, Error> {
+        let authorisation = inject_authorisation.ok_or_else(|| {
+            Error::Internal("no inject authorisation to download document".to_string())
+        })?;
         match self
-            .get(&format!(
-                // TEMPORARY (#294): service-account route, distinct from the human `/file` route.
-                "/api/tenants/{tenant_id}/documents/{document_id}/agent-file"
+            .post(&format!(
+                "/api/tenants/{tenant_id}/injects/{inject_id}/attachment/document"
             ))
+            .json(&json!({
+                "attachment_id": document_id,
+                "authorisation": authorisation,
+            }))
             .send()
         {
             Ok(response) => {

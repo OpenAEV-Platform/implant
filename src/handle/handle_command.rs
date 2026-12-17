@@ -7,7 +7,7 @@ use log::info;
 use crate::api::manage_inject::InjectorContractPayload;
 use crate::api::Client;
 use crate::handle::handle_execution::handle_execution_result;
-use crate::handle::ExecutionParam;
+use crate::handle::{ExecutionParam, InjectContext};
 use crate::process::command_exec::command_execution;
 
 fn compute_working_dir() -> PathBuf {
@@ -44,9 +44,7 @@ pub fn handle_execution_command(
 }
 
 pub fn handle_command(
-    inject_id: String,
-    agent_id: String,
-    tenant_id: String,
+    inject_context: &InjectContext,
     api: &Client,
     contract_payload: &InjectorContractPayload,
     max_size: usize,
@@ -57,9 +55,7 @@ pub fn handle_command(
     let _ = handle_execution_command(
         &ExecutionParam {
             semantic: String::from("command_execution"),
-            inject_id: inject_id.clone(),
-            agent_id: agent_id.clone(),
-            tenant_id: tenant_id.clone(),
+            inject_context: inject_context.clone(),
             max_size,
         },
         api,

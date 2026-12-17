@@ -51,9 +51,7 @@ pub fn handle_execution_result(
                 let mut info_message = format!("The generated logs are above the maximum size of {} characters. This is unprocessable by OpenAEV. Here are the beginning of the logs :\n", params.max_size);
                 info_message.push_str(serde_json::to_string(&error_message).unwrap().as_str());
                 let _ = api.update_status(
-                    params.inject_id.clone(),
-                    params.agent_id.clone(),
-                    params.tenant_id.clone(),
+                    &params.inject_context,
                     UpdateInput {
                         execution_message: info_message,
                         execution_status: String::from(STATUS_ERROR),
@@ -66,9 +64,7 @@ pub fn handle_execution_result(
                     warn!("{} execution stderr: {:?}", params.semantic, stderr.clone());
                 }
                 let _ = api.update_status(
-                    params.inject_id.clone(),
-                    params.agent_id.clone(),
-                    params.tenant_id.clone(),
+                    &params.inject_context,
                     UpdateInput {
                         execution_message,
                         execution_status: res.status,
@@ -91,9 +87,7 @@ pub fn handle_execution_result(
             };
             let execution_message = serde_json::to_string(&message).unwrap();
             let _ = api.update_status(
-                params.inject_id.clone(),
-                params.agent_id.clone(),
-                params.tenant_id.clone(),
+                &params.inject_context,
                 UpdateInput {
                     execution_message,
                     execution_status: String::from(STATUS_ERROR),

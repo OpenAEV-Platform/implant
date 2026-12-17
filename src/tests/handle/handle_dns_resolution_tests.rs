@@ -1,6 +1,7 @@
 use crate::api::manage_inject::InjectorContractPayload;
 use crate::api::Client;
 use crate::handle::handle_dns_resolution::handle_dns_resolution;
+use crate::handle::InjectContext;
 use crate::tests::handle::platform::{
     duration_since_five_seconds_ago, mock_callback, started_five_seconds_ago, AGENT_ID, INJECT_ID,
     TENANT_ID, TOKEN,
@@ -21,9 +22,11 @@ fn test_handle_dns_resolution_sends_time_since_start() {
 
     // -- EXECUTE --
     handle_dns_resolution(
-        INJECT_ID.to_string(),
-        AGENT_ID.to_string(),
-        TENANT_ID.to_string(),
+        &InjectContext {
+            inject_id: INJECT_ID.to_string(),
+            agent_id: AGENT_ID.to_string(),
+            tenant_id: TENANT_ID.to_string(),
+        },
         &client,
         &payload,
         started_five_seconds_ago(),

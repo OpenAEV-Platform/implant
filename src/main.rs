@@ -16,7 +16,7 @@ use crate::handle::handle_command::{compute_command, handle_command, handle_exec
 use crate::handle::handle_dns_resolution::handle_dns_resolution;
 use crate::handle::handle_file_drop::handle_file_drop;
 use crate::handle::handle_file_execute::handle_file_execute;
-use crate::handle::ExecutionParam;
+use crate::handle::{ExecutionParam, InjectContext};
 
 mod api;
 mod common;
@@ -46,7 +46,6 @@ struct Args {
     agent_id: String,
     #[arg(short, long)]
     inject_id: String,
-    #[allow(dead_code)]
     #[arg(long)]
     inject_authorisation: Option<String>,
     #[arg(short = 'e', long)]
@@ -98,9 +97,11 @@ pub fn set_error_hook() {
         let args = Args::parse();
         let api = args.client();
         let _ = api.update_status(
-            args.inject_id,
-            args.agent_id,
-            args.tenant_id,
+            &InjectContext {
+                agent_id: args.agent_id,
+                inject_id: args.inject_id,
+                tenant_id: args.tenant_id,
+            },
             UpdateInput {
                 execution_message: String::from(cause),
                 execution_status: String::from(STATUS_ERROR),
@@ -116,11 +117,10 @@ pub fn mode() -> String {
 }
 
 pub fn handle_payload(
-    inject_id: String,
-    agent_id: String,
-    tenant_id: String,
+    inject_context: &InjectContext,
     api: &Client,
     contract_payload: &InjectorContractPayload,
+    inject_authorisation: Option<&str>,
     started_at: Instant,
     max_size: usize,
 ) {
@@ -137,7 +137,30 @@ pub fn handle_payload(
                         // Nothing to do but strange.
                     }
                     Some(uri) => {
-                        let _ = api.download_file(uri, tenant_id.clone(), false);
+                        // The payload needs this document: without it, nothing runs.
+                        if let Err(err) = api.download_file(
+                            uri,
+                            &inject_context.inject_id,
+                            inject_context.tenant_id.clone(),
+                            inject_authorisation,
+                            false,
+                        ) {
+                            let message = format!(
+                                "Fail downloading document of argument {:?}: {err}",
+                                argument.key
+                            );
+                            error!("{message}");
+                            let _ = api.update_status(
+                                inject_context,
+                                UpdateInput {
+                                    execution_message: message,
+                                    execution_status: String::from(STATUS_ERROR),
+                                    execution_duration: started_at.elapsed().as_millis(),
+                                    execution_action: String::from("complete"),
+                                },
+                            );
+                            return;
+                        }
                     }
                 }
             }
@@ -159,9 +182,7 @@ pub fn handle_payload(
             check_status = handle_execution_command(
                 &ExecutionParam {
                     semantic: String::from("prerequisite_check"),
-                    inject_id: inject_id.clone(),
-                    agent_id: agent_id.clone(),
-                    tenant_id: tenant_id.clone(),
+                    inject_context: inject_context.clone(),
                     max_size,
                 },
                 api,
@@ -177,9 +198,7 @@ pub fn handle_payload(
             prerequisites_code += handle_execution_command(
                 &ExecutionParam {
                     semantic: String::from("prerequisite_execution"),
-                    inject_id: inject_id.clone(),
-                    agent_id: agent_id.clone(),
-                    tenant_id: tenant_id.clone(),
+                    inject_context: inject_context.clone(),
                     max_size,
                 },
                 api,
@@ -196,46 +215,31 @@ pub fn handle_payload(
     if prerequisites_code == 0 {
         let payload_type = &contract_payload.payload_type;
         match payload_type.as_str() {
-            "Command" => handle_command(
-                inject_id.clone(),
-                agent_id.clone(),
-                tenant_id.clone(),
-                api,
-                contract_payload,
-                max_size,
-                started_at,
-            ),
-            "DnsResolution" => handle_dns_resolution(
-                inject_id.clone(),
-                agent_id.clone(),
-                tenant_id.clone(),
-                api,
-                contract_payload,
-                started_at,
-            ),
+            "Command" => {
+                handle_command(inject_context, api, contract_payload, max_size, started_at)
+            }
+            "DnsResolution" => {
+                handle_dns_resolution(inject_context, api, contract_payload, started_at)
+            }
             "Executable" => handle_file_execute(
-                inject_id.clone(),
-                agent_id.clone(),
-                tenant_id.clone(),
+                inject_context,
                 api,
                 contract_payload,
+                inject_authorisation,
                 max_size,
                 started_at,
             ),
             "FileDrop" => handle_file_drop(
-                inject_id.clone(),
-                agent_id.clone(),
-                tenant_id.clone(),
+                inject_context,
                 api,
                 contract_payload,
+                inject_authorisation,
                 started_at,
             ),
             // "NetworkTraffic" => {}, // Not implemented yet
             _ => {
                 let _ = api.update_status(
-                    inject_id.clone(),
-                    agent_id.clone(),
-                    tenant_id.clone(),
+                    inject_context,
                     UpdateInput {
                         execution_message: String::from("Payload execution type not supported."),
                         execution_status: String::from(STATUS_ERROR),
@@ -257,9 +261,7 @@ pub fn handle_payload(
             let _ = handle_execution_command(
                 &ExecutionParam {
                     semantic: String::from("cleanup_execution"),
-                    inject_id: inject_id.clone(),
-                    agent_id: agent_id.clone(),
-                    tenant_id: tenant_id.clone(),
+                    inject_context: inject_context.clone(),
                     max_size,
                 },
                 api,
@@ -272,9 +274,7 @@ pub fn handle_payload(
     }
     // endregion
     let _ = api.update_status(
-        inject_id.clone(),
-        agent_id.clone(),
-        tenant_id.clone(),
+        inject_context,
         UpdateInput {
             execution_message: String::from("Payload completed"),
             execution_status: String::from(STATUS_INFO),
@@ -299,9 +299,11 @@ pub fn fetch_payload(
             let message = format!("Fail getting payload: {err}");
             error!("{message}");
             let _ = api.update_status(
-                inject_id.to_string(),
-                agent_id.to_string(),
-                tenant_id.to_string(),
+                &InjectContext {
+                    agent_id: agent_id.to_string(),
+                    inject_id: inject_id.to_string(),
+                    tenant_id: tenant_id.to_string(),
+                },
                 UpdateInput {
                     execution_message: message,
                     execution_status: String::from(STATUS_ERROR),
@@ -348,11 +350,14 @@ fn main() -> Result<(), Error> {
         None => std::process::exit(1),
     };
     handle_payload(
-        args.inject_id.clone(),
-        args.agent_id.clone(),
-        args.tenant_id.clone(),
+        &InjectContext {
+            agent_id: args.agent_id.clone(),
+            inject_id: args.inject_id.clone(),
+            tenant_id: args.tenant_id.clone(),
+        },
         &api,
         &contract_payload,
+        args.inject_authorisation.as_deref(),
         started_at,
         args.max_size.unwrap(),
     );

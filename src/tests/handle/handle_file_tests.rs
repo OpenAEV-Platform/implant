@@ -2,6 +2,7 @@ use crate::api::manage_inject::InjectorContractPayload;
 use crate::api::Client;
 use crate::handle::handle_file::handle_file;
 use crate::handle::handle_file_drop::handle_file_drop;
+use crate::handle::InjectContext;
 use crate::process::file_exec::get_output_path;
 use crate::tests::handle::platform::{
     duration_since_five_seconds_ago, mock_callback, started_five_seconds_ago, AGENT_ID, INJECT_ID,
@@ -13,13 +14,18 @@ use std::fs;
 use std::time::Instant;
 
 const DOCUMENT_ID: &str = "document";
+const AUTHORISATION: &str = "authorisation";
 
 fn mock_document(server: &mut ServerGuard, filename: &str) -> Mock {
     server
         .mock(
-            "GET",
-            format!("/api/tenants/{TENANT_ID}/documents/{DOCUMENT_ID}/agent-file").as_str(),
+            "POST",
+            format!("/api/tenants/{TENANT_ID}/injects/{INJECT_ID}/attachment/document").as_str(),
         )
+        .match_body(Matcher::Json(json!({
+            "attachment_id": DOCUMENT_ID,
+            "authorisation": AUTHORISATION,
+        })))
         .with_status(200)
         .with_header(
             "content-disposition",
@@ -27,6 +33,14 @@ fn mock_document(server: &mut ServerGuard, filename: &str) -> Mock {
         )
         .with_body("payload")
         .create()
+}
+
+fn inject_context() -> InjectContext {
+    InjectContext {
+        inject_id: INJECT_ID.to_string(),
+        agent_id: AGENT_ID.to_string(),
+        tenant_id: TENANT_ID.to_string(),
+    }
 }
 
 fn payload_path(filename: &str) -> std::path::PathBuf {
@@ -47,11 +61,10 @@ fn test_handle_file_keeps_downloaded_file_for_execution() {
 
     // -- EXECUTE --
     let result = handle_file(
-        INJECT_ID.to_string(),
-        AGENT_ID.to_string(),
-        TENANT_ID.to_string(),
+        &inject_context(),
         &client,
         &Some(DOCUMENT_ID.to_string()),
+        Some(AUTHORISATION),
         false,
         Instant::now(),
     );
@@ -81,11 +94,10 @@ fn test_handle_file_drop_deletes_downloaded_file_and_sends_time_since_start() {
 
     // -- EXECUTE --
     handle_file_drop(
-        INJECT_ID.to_string(),
-        AGENT_ID.to_string(),
-        TENANT_ID.to_string(),
+        &inject_context(),
         &client,
         &payload,
+        Some(AUTHORISATION),
         started_five_seconds_ago(),
     );
 

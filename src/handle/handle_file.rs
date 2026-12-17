@@ -6,14 +6,12 @@ use crate::api::manage_reporting::{report_error, report_success};
 use crate::api::Client;
 use crate::common::error_model::Error;
 use crate::handle::handle_execution::handle_execution_result;
-use crate::handle::ExecutionParam;
+use crate::handle::{ExecutionParam, InjectContext};
 use crate::process::file_exec::file_execution;
 
 pub fn handle_execution_file(
+    inject_context: &InjectContext,
     api: &Client,
-    inject_id: String,
-    agent_id: String,
-    tenant_id: String,
     filename: &String,
     max_size: usize,
     started_at: Instant,
@@ -24,9 +22,7 @@ pub fn handle_execution_file(
     handle_execution_result(
         &ExecutionParam {
             semantic: String::from("file_execution"),
-            inject_id,
-            agent_id,
-            tenant_id,
+            inject_context: inject_context.clone(),
             max_size,
         },
         api,
@@ -36,11 +32,10 @@ pub fn handle_execution_file(
 }
 
 pub fn handle_file(
-    inject_id: String,
-    agent_id: String,
-    tenant_id: String,
+    inject_context: &InjectContext,
     api: &Client,
     file_target: &Option<String>,
+    inject_authorisation: Option<&str>,
     in_memory: bool,
     started_at: Instant,
 ) -> Result<String, Error> {
@@ -51,9 +46,7 @@ pub fn handle_file(
                 api,
                 &ExecutionParam {
                     semantic: "file_drop".parse().unwrap(),
-                    inject_id: inject_id.clone(),
-                    agent_id: agent_id.clone(),
-                    tenant_id: tenant_id.clone(),
+                    inject_context: inject_context.clone(),
                     max_size: 0,
                 },
                 None,
@@ -63,7 +56,13 @@ pub fn handle_file(
             Err(Error::Internal(stderr))
         }
         Some(document_id) => {
-            let download = api.download_file(document_id, tenant_id.clone(), in_memory);
+            let download = api.download_file(
+                document_id,
+                &inject_context.inject_id,
+                inject_context.tenant_id.clone(),
+                inject_authorisation,
+                in_memory,
+            );
             let elapsed = started_at.elapsed().as_millis();
             match download {
                 Ok(filename) => {
@@ -72,9 +71,7 @@ pub fn handle_file(
                         api,
                         &ExecutionParam {
                             semantic: "file_drop".parse().unwrap(),
-                            inject_id: inject_id.clone(),
-                            agent_id: agent_id.clone(),
-                            tenant_id: tenant_id.clone(),
+                            inject_context: inject_context.clone(),
                             max_size: 0,
                         },
                         stdout,
@@ -89,9 +86,7 @@ pub fn handle_file(
                         api,
                         &ExecutionParam {
                             semantic: "file_drop".parse().unwrap(),
-                            inject_id: inject_id.clone(),
-                            agent_id: agent_id.clone(),
-                            tenant_id: tenant_id.clone(),
+                            inject_context: inject_context.clone(),
                             max_size: 0,
                         },
                         None,
