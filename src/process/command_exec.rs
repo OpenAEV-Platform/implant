@@ -10,7 +10,7 @@ use crate::common::constants::{
 use crate::common::error_model::Error;
 use crate::common::execution_result::{handle_io_error, manage_result, ExecutionResult};
 use crate::handle::handle_command::compute_command;
-use crate::process::exec_utils::{is_executor_present, prefer_pwsh};
+use crate::process::exec_utils::is_executor_present;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -60,16 +60,16 @@ pub fn format_windows_command(command: String) -> String {
 #[cfg(windows)]
 pub fn get_executor(executor: &str) -> &str {
     match executor {
-        EXECUTOR_CMD | EXECUTOR_BASH | EXECUTOR_SH => executor,
-        _ => prefer_pwsh(EXECUTOR_POWERSHELL, is_executor_present),
+        EXECUTOR_CMD | EXECUTOR_BASH | EXECUTOR_SH | EXECUTOR_PWSH => executor,
+        _ => EXECUTOR_POWERSHELL,
     }
 }
 
 #[cfg(unix)]
 pub fn get_executor(executor: &str) -> &str {
     match executor {
-        EXECUTOR_BASH => executor,
-        EXECUTOR_PSH => prefer_pwsh(EXECUTOR_POWERSHELL, is_executor_present),
+        EXECUTOR_BASH | EXECUTOR_PWSH => executor,
+        EXECUTOR_PSH => EXECUTOR_POWERSHELL,
         _ => EXECUTOR_SH,
     }
 }

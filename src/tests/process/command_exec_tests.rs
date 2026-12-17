@@ -7,8 +7,9 @@ use crate::common::execution_result::decode_output;
 use crate::process::command_exec::apply_executor_formatting;
 #[cfg(windows)]
 use crate::process::command_exec::format_powershell_command;
+#[cfg(unix)]
+use crate::process::command_exec::get_executor;
 use crate::process::command_exec::invoke_command;
-use crate::process::exec_utils::prefer_pwsh;
 
 // -- DECODE_OUTPUT --
 
@@ -195,19 +196,31 @@ fn test_real_powershell_warning() {
     assert!(result.stdout.contains("ok"));
 }
 
+#[cfg(unix)]
 #[test]
-fn psh_uses_pwsh_when_it_is_installed() {
-    assert_eq!(prefer_pwsh("powershell", |name| name == "pwsh"), "pwsh");
+fn unix_psh_resolves_to_powershell() {
+    assert_eq!(get_executor("psh"), "powershell");
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_pwsh_resolves_to_pwsh() {
+    assert_eq!(get_executor("pwsh"), "pwsh");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_psh_resolves_to_powershell() {
     assert_eq!(
-        prefer_pwsh("powershell.exe", |name| name == "pwsh.exe"),
-        "pwsh"
+        crate::process::command_exec::get_executor("psh"),
+        "powershell"
     );
 }
 
+#[cfg(windows)]
 #[test]
-fn psh_keeps_windows_powershell_when_pwsh_is_absent() {
-    assert_eq!(prefer_pwsh("powershell", |_| false), "powershell");
-    assert_eq!(prefer_pwsh("powershell.exe", |_| false), "powershell.exe");
+fn windows_pwsh_resolves_to_pwsh() {
+    assert_eq!(crate::process::command_exec::get_executor("pwsh"), "pwsh");
 }
 
 #[test]
