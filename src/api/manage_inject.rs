@@ -137,9 +137,7 @@ impl Client {
         in_memory: bool,
     ) -> Result<String, Error> {
         let authorisation = inject_authorisation.ok_or_else(|| {
-            Error::Internal(format!(
-                "no inject authorisation to download document {document_id:?}"
-            ))
+            Error::Internal("no inject authorisation to download document".to_string())
         })?;
         match self
             .post(&format!(
