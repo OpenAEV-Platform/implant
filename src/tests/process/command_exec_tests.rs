@@ -1,13 +1,14 @@
 #[cfg(windows)]
 use crate::common::constants::EXECUTOR_CMD;
-#[cfg(windows)]
-use crate::common::constants::EXECUTOR_POWERSHELL;
-use crate::common::constants::STATUS_ERROR;
+use crate::common::constants::{EXECUTOR_POWERSHELL, EXECUTOR_PWSH, STATUS_ERROR};
 #[cfg(windows)]
 use crate::common::constants::{STATUS_COMMAND_NOT_FOUND, STATUS_SUCCESS, STATUS_WARNING};
 use crate::common::execution_result::decode_output;
+use crate::process::command_exec::apply_executor_formatting;
 #[cfg(windows)]
 use crate::process::command_exec::format_powershell_command;
+#[cfg(unix)]
+use crate::process::command_exec::get_executor;
 use crate::process::command_exec::invoke_command;
 
 // -- DECODE_OUTPUT --
@@ -193,4 +194,42 @@ fn test_real_powershell_warning() {
     assert_eq!(result.exit_code, 0);
     assert_eq!(result.status, STATUS_WARNING);
     assert!(result.stdout.contains("ok"));
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_psh_resolves_to_powershell() {
+    assert_eq!(get_executor("psh"), "powershell");
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_pwsh_resolves_to_pwsh() {
+    assert_eq!(get_executor("pwsh"), "pwsh");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_psh_resolves_to_powershell() {
+    assert_eq!(
+        crate::process::command_exec::get_executor("psh"),
+        "powershell"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_pwsh_resolves_to_pwsh() {
+    assert_eq!(crate::process::command_exec::get_executor("pwsh"), "pwsh");
+}
+
+#[test]
+fn pwsh_uses_powershell_formatting_and_args() {
+    let (ps_cmd, ps_args) =
+        apply_executor_formatting(EXECUTOR_POWERSHELL, "Write-Output ok".to_string());
+    let (pwsh_cmd, pwsh_args) =
+        apply_executor_formatting(EXECUTOR_PWSH, "Write-Output ok".to_string());
+
+    assert_eq!(pwsh_cmd, ps_cmd);
+    assert_eq!(pwsh_args, ps_args);
 }
